@@ -30,6 +30,58 @@
 </head>
 <body class="bg-avant-slate text-slate-800 min-h-screen antialiased">
 
+  <!-- MODAL DE CÂMERA EM TELA INTEIRA -->
+  <div id="fullscreenCameraModal" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between" style="height: 100dvh;">
+    <!-- Topo do visor -->
+    <div class="relative z-10 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/80 to-transparent text-white">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-avant-green animate-pulse"></span>
+        <span class="text-sm font-semibold">Aponte para a etiqueta</span>
+      </div>
+      <button
+        id="closeCameraModalBtn"
+        type="button"
+        class="bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-semibold px-3.5 py-1.5 rounded-full transition cursor-pointer"
+      >
+        Fechar ✕
+      </button>
+    </div>
+
+    <!-- Vídeo ao vivo ocupando a tela inteira -->
+    <video
+      id="cameraVideo"
+      autoplay
+      playsinline
+      muted
+      class="absolute inset-0 w-full h-full object-cover"
+    ></video>
+
+    <!-- Guia de enquadramento -->
+    <div class="pointer-events-none relative z-10 mx-auto my-auto w-[88%] max-w-md aspect-[4/3] border-2 border-dashed border-avant-sky/80 rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]">
+      <span class="absolute -top-7 left-1/2 -translate-x-1/2 bg-black/65 text-white text-[11px] px-3 py-1 rounded-full whitespace-nowrap">
+        Centralize o nome e o endereço aqui
+      </span>
+    </div>
+
+    <!-- Barra inferior com botão de captura -->
+    <div class="relative z-10 pb-8 pt-6 px-6 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex flex-col items-center gap-3">
+      <button
+        id="capturePhotoBtn"
+        type="button"
+        aria-label="Fotografar etiqueta"
+        class="w-20 h-20 rounded-full bg-white p-1.5 shadow-xl active:scale-95 transition cursor-pointer flex items-center justify-center"
+      >
+        <span class="w-full h-full rounded-full bg-avant-orange hover:bg-avant-orangeDark border-2 border-white flex items-center justify-center text-white">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </span>
+      </button>
+      <span class="text-xs font-medium text-white/90">Toque para fotografar e ler</span>
+    </div>
+  </div>
+
   <!-- TELA DE LOGIN -->
   <div id="loginView" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-sky-50 via-white to-amber-50/40">
     <div class="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200/80 p-6 sm:p-8">
@@ -144,49 +196,48 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-bold text-slate-900">1. Capturar Etiqueta da Encomenda</h2>
-              <p class="text-xs text-slate-500">Use a câmera traseira ou selecione uma foto da etiqueta</p>
+              <p class="text-xs text-slate-500">Abra a câmera em tela cheia ou selecione uma foto</p>
             </div>
             <span id="packageIdPill" class="text-xs font-mono font-semibold bg-amber-50 text-avant-orangeDark border border-amber-200 px-2.5 py-1 rounded-lg">
               ID: AVANT-...
             </span>
           </div>
 
-          <div class="relative rounded-xl overflow-hidden bg-slate-900 aspect-video max-h-72 flex items-center justify-center border border-slate-200">
-            <video id="cameraVideo" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
-            <img id="previewImage" alt="Prévia da etiqueta" class="hidden w-full h-full object-contain bg-slate-950" />
+          <!-- Área de Prévia no Tamanho Real da Foto -->
+          <div class="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200 flex items-center justify-center">
+            <img
+              id="previewImage"
+              alt="Prévia da etiqueta capturada"
+              class="hidden w-full h-auto max-h-[75vh] object-contain bg-slate-950"
+            />
             <canvas id="captureCanvas" class="hidden"></canvas>
 
-            <div id="cameraPlaceholder" class="text-center p-6 text-slate-300 space-y-2">
+            <div id="cameraPlaceholder" class="text-center py-10 px-6 text-slate-300 space-y-2">
               <div class="w-12 h-12 rounded-full bg-white/10 mx-auto flex items-center justify-center">
                 <svg class="w-6 h-6 text-avant-sky" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
               </div>
-              <p class="text-xs sm:text-sm">Ative a câmera ao vivo ou envie uma foto da etiqueta</p>
+              <p class="text-xs sm:text-sm">Toque em <strong>Abrir Câmera</strong> para fotografar em tela cheia</p>
             </div>
-
-            <div class="pointer-events-none absolute inset-4 border-2 border-dashed border-avant-sky/60 rounded-lg"></div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <!-- Botões de Câmera e Arquivo -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               id="startCameraBtn"
               type="button"
-              class="bg-avant-blue hover:bg-avant-blueDark text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition cursor-pointer"
+              class="bg-avant-blue hover:bg-avant-blueDark text-white text-sm font-semibold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              Abrir Câmera
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span>Abrir Câmera (Tela Cheia)</span>
             </button>
-            <button
-              id="capturePhotoBtn"
-              type="button"
-              disabled
-              class="bg-avant-orange hover:bg-avant-orangeDark disabled:opacity-40 text-white text-sm font-semibold py-2.5 px-4 rounded-xl transition cursor-pointer"
-            >
-              Fotografar &amp; Ler
-            </button>
-            <label class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold py-2.5 px-4 rounded-xl text-center transition cursor-pointer">
-              Enviar Foto
+            <label class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold py-3 px-4 rounded-xl text-center transition flex items-center justify-center gap-2 cursor-pointer">
+              <span>Enviar Foto / Galeria</span>
               <input id="fileInput" type="file" accept="image/*" capture="environment" class="hidden" />
             </label>
           </div>
@@ -384,9 +435,7 @@
     const app = initializeApp(firebaseConfig);
     try {
       getAnalytics(app);
-    } catch (_) {
-      // Analytics pode falhar em alguns ambientes locais/bloqueadores; não bloqueia o app
-    }
+    } catch (_) {}
     const auth = getAuth(app);
     const db = getFirestore(app);
 
@@ -493,46 +542,55 @@
       });
     });
 
+    // Câmera em Tela Cheia & Upload
+    const cameraModal = document.getElementById("fullscreenCameraModal");
     const videoEl = document.getElementById("cameraVideo");
     const previewEl = document.getElementById("previewImage");
     const placeholderEl = document.getElementById("cameraPlaceholder");
     const canvasEl = document.getElementById("captureCanvas");
-    const captureBtn = document.getElementById("capturePhotoBtn");
 
     function stopCamera() {
       if (mediaStream) {
         mediaStream.getTracks().forEach((t) => t.stop());
         mediaStream = null;
       }
-      videoEl.classList.add("hidden");
-      captureBtn.disabled = true;
+      videoEl.srcObject = null;
+      cameraModal.classList.add("hidden");
+      document.body.classList.remove("overflow-hidden");
     }
 
     document.getElementById("startCameraBtn").addEventListener("click", async () => {
       try {
         stopCamera();
         mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
           audio: false
         });
         videoEl.srcObject = mediaStream;
-        placeholderEl.classList.add("hidden");
-        previewEl.classList.add("hidden");
-        videoEl.classList.remove("hidden");
-        captureBtn.disabled = false;
+        cameraModal.classList.remove("hidden");
+        document.body.classList.add("overflow-hidden");
       } catch (err) {
-        alert("Não foi possível acessar a câmera. Verifique as permissões do navegador ou use o botão 'Enviar Foto'.");
+        alert("Não foi possível acessar a câmera. Verifique as permissões do navegador ou use o botão 'Enviar Foto / Galeria'.");
       }
     });
 
-    captureBtn.addEventListener("click", () => {
-      if (!mediaStream) return;
+    document.getElementById("closeCameraModalBtn").addEventListener("click", () => {
+      stopCamera();
+    });
+
+    document.getElementById("capturePhotoBtn").addEventListener("click", () => {
+      if (!mediaStream || !videoEl.videoWidth) return;
       canvasEl.width = videoEl.videoWidth;
       canvasEl.height = videoEl.videoHeight;
       const ctx = canvasEl.getContext("2d");
-      ctx.drawImage(videoEl, 0, 0);
-      const dataUrl = canvasEl.toDataURL("image/jpeg", 0.9);
+      ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+      const dataUrl = canvasEl.toDataURL("image/jpeg", 0.92);
       stopCamera();
+      placeholderEl.classList.add("hidden");
       previewEl.src = dataUrl;
       previewEl.classList.remove("hidden");
       runOcr(dataUrl);
