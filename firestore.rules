@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/usuarios/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function userData() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && userData().ativo == true;
+    }
+
+    function role() {
+      return isActiveUser() ? userData().perfil : "";
+    }
+
+    function isAdmin() {
+      return role() == "Administracao";
+    }
+
+    function isZelador() {
+      return role() == "Zelador";
+    }
+
+    function isPortaria() {
+      return role() == "Portaria";
+    }
+
+    function isMorador() {
+      return role() == "Morador";
+    }
+
+    function isOperacionalArea(area) {
+      return isAdmin()
+        || isZelador()
+        || (area == "manutencao" && role() == "Manutenção")
+        || (area == "asg" && role() == "ASG")
+        || (area == "piscineiro" && role() == "Piscineiro")
+        || (area == "eletrica" && role() == "Elétrica")
+        || (area == "hidraulica" && role() == "hidráulica")
+        || (area == "cftv" && role() == "CFTV")
+        || (area == "portao" && role() == "Portão");
+    }
+
+    function canManagePackages() {
+      return isAdmin() || isZelador() || isPortaria();
+    }
+
+    function canManageResidents() {
+      return isAdmin() || isZelador();
+    }
+
+    // Perfis / usuários do sistema (evita escalonamento de privilégio no cliente)
+    match /usuarios/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (
+          request.auth.uid == uid
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["perfil", "ativo"])
+        );
+    }
+
+    // Base de moradores (usada em moradores.html e no cruzamento de encomendas)
+    match /moradores/{residentId} {
+      allow read: if canManagePackages()
+        || (isMorador() && resource.data.unidade == userData().unidade);
+      allow create, update, delete: if canManageResidents();
+    }
+
+    // Histórico de encomendas / mercadorias (encomendas.html e historico.html)
+    match /historico_encomendas/{packageId} {
+      allow read: if canManagePackages()
+        || (isMorador() && resource.data.unidade == userData().unidade);
+      allow create: if canManagePackages()
+        && request.resource.data.operadorUid == request.auth.uid;
+      allow update: if isAdmin() || isZelador();
+      allow delete: if isAdmin();
+    }
+
+    // Chamados / rotinas operacionais por setor (operacional.html)
+    match /ocorrencias_operacionais/{docId} {
+      allow read: if isActiveUser() && (
+        isAdmin()
+        || isZelador()
+        || isOperacionalArea(resource.data.area)
+        || (isMorador() && resource.data.unidade == userData().unidade)
+      );
+
+      allow create: if isActiveUser() && (
+        isAdmin()
+        || isZelador()
+        || isPortaria()
+        || isMorador()
+        || isOperacionalArea(request.resource.data.area)
+      );
+
+      allow update: if isActiveUser() && (
+        isAdmin()
+        || isZelador()
+        || isOperacionalArea(resource.data.area)
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Bloqueia qualquer outra coleção por padrão
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

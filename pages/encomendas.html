@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Avant — Recebimento de Encomendas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            avant: {
+              blue: '#148AD3',
+              blueDark: '#0E6BA8',
+              sky: '#6AC0ED',
+              orange: '#F39200',
+              orangeDark: '#D97E00',
+              green: '#65B32E',
+              greenDark: '#529622',
+              yellow: '#EDE418',
+              slate: '#F4F8FB'
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-avant-slate text-slate-800 min-h-screen antialiased">
+
+  <!-- MODAL DE CÂMERA EM TELA INTEIRA -->
+  <div id="fullscreenCameraModal" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between" style="height: 100dvh;">
+    <div class="relative z-10 flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/80 to-transparent text-white">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-avant-green animate-pulse"></span>
+        <span class="text-sm font-semibold">Enquadre destinatário e NF / código</span>
+      </div>
+      <button
+        id="closeCameraModalBtn"
+        type="button"
+        class="bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white text-sm font-semibold px-3.5 py-1.5 rounded-full transition cursor-pointer"
+      >
+        Fechar ✕
+      </button>
+    </div>
+
+    <video
+      id="cameraVideo"
+      autoplay
+      playsinline
+      muted
+      class="absolute inset-0 w-full h-full object-cover"
+    ></video>
+
+    <div class="pointer-events-none relative z-10 mx-auto my-auto w-[90%] max-w-md aspect-[4/3] border-2 border-dashed border-avant-sky/80 rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]">
+      <span class="absolute -top-7 left-1/2 -translate-x-1/2 bg-black/65 text-white text-[11px] px-3 py-1 rounded-full whitespace-nowrap">
+        Centralize nome, unidade e NF na etiqueta
+      </span>
+    </div>
+
+    <div class="relative z-10 pb-8 pt-6 px-6 bg-gradient-to-t from-black/90 via-black/60 to-transparent flex flex-col items-center gap-3">
+      <button
+        id="capturePhotoBtn"
+        type="button"
+        aria-label="Fotografar etiqueta"
+        class="w-20 h-20 rounded-full bg-white p-1.5 shadow-xl active:scale-95 transition cursor-pointer flex items-center justify-center"
+      >
+        <span class="w-full h-full rounded-full bg-avant-orange hover:bg-avant-orangeDark border-2 border-white flex items-center justify-center text-white">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+        </span>
+      </button>
+      <span class="text-xs font-medium text-white/90">Toque para fotografar e ler localmente</span>
+    </div>
+  </div>
+
+  <!-- CABEÇALHO + MENU DINÂMICO POR PERFIL -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="h-1.5 w-full bg-gradient-to-r from-avant-blue via-avant-sky to-avant-orange"></div>
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <a href="../index.html" class="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200/80 p-1 flex items-center justify-center shrink-0" title="Início">
+          <svg viewBox="0 0 200 200" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="Símbolo Portal Avant">
+            <circle cx="115" cy="82" r="66" fill="#148AD3" />
+            <circle cx="76" cy="118" r="46" fill="#F39200" />
+            <circle cx="112" cy="144" r="32" fill="#65B32E" />
+            <path d="M 52 86 A 46 46 0 0 1 121 124 A 66 66 0 0 1 52 86 Z" fill="#FFFFFF" />
+            <path d="M 80 128 A 32 32 0 0 1 112 144 A 46 46 0 0 1 80 128 Z" fill="#EDE418" />
+            <path d="M 112 144 A 32 32 0 0 1 139 127 A 66 66 0 0 1 112 144 Z" fill="#6AC0ED" />
+          </svg>
+        </a>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Recebimento de Encomendas</h1>
+          <p class="text-xs text-slate-500">Funcionalidade compartilhada • OCR local (LGPD)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="operatorBadge" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium bg-sky-50 text-avant-blueDark border border-sky-200 px-2.5 py-1 rounded-full">
+          <span class="w-2 h-2 rounded-full bg-avant-green"></span>
+          <span id="operatorEmailLabel">operador@avant.com.br</span>
+          <span id="operatorRoleTag" class="ml-1 px-1.5 py-0.5 rounded bg-white text-[10px] font-bold text-slate-700 border border-slate-200">Portaria</span>
+        </span>
+        <button
+          id="logoutBtn"
+          type="button"
+          class="text-xs font-medium text-slate-600 hover:text-red-600 bg-slate-100 hover:bg-red-50 px-3 py-1.5 rounded-lg transition cursor-pointer"
+        >
+          Sair
+        </button>
+      </div>
+    </div>
+
+    <nav id="dynamicMenuNav" class="max-w-5xl mx-auto px-4 flex border-t border-slate-100 overflow-x-auto gap-1"></nav>
+  </header>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="flex-1 max-w-5xl w-full mx-auto p-4 space-y-4">
+
+    <!-- CAPTURA E PRÉ-PROCESSAMENTO LOCAL -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Etiqueta da Encomenda</h2>
+          <p class="text-xs text-slate-500">A foto é processada localmente no navegador antes da leitura</p>
+        </div>
+        <span id="packageIdPill" class="text-xs font-mono font-semibold bg-amber-50 text-avant-orangeDark border border-amber-200 px-2.5 py-1 rounded-lg">
+          NF/ID: AVANT-...
+        </span>
+      </div>
+
+      <div class="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200 flex items-center justify-center">
+        <img
+          id="previewImage"
+          alt="Prévia da etiqueta capturada"
+          class="hidden w-full h-auto max-h-[75vh] object-contain bg-slate-950"
+        />
+        <canvas id="captureCanvas" class="hidden"></canvas>
+        <canvas id="ocrPreprocessCanvas" class="hidden"></canvas>
+
+        <div id="cameraPlaceholder" class="text-center py-10 px-6 text-slate-300 space-y-2">
+          <div class="w-12 h-12 rounded-full bg-white/10 mx-auto flex items-center justify-center">
+            <svg class="w-6 h-6 text-avant-sky" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </div>
+          <p class="text-xs sm:text-sm">Toque em <strong>Abrir Câmera</strong> para fotografar em tela cheia</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button
+          id="startCameraBtn"
+          type="button"
+          class="bg-avant-blue hover:bg-avant-blueDark text-white text-sm font-semibold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span>Abrir Câmera</span>
+        </button>
+        <label class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold py-3 px-4 rounded-xl text-center transition flex items-center justify-center gap-2 cursor-pointer">
+          <span>Enviar Foto / Galeria</span>
+          <input id="fileInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+      </div>
+
+      <div id="ocrProgressBox" class="hidden space-y-1.5 bg-sky-50 border border-sky-200 rounded-xl p-3">
+        <div class="flex justify-between text-xs font-medium text-avant-blueDark">
+          <span id="ocrStatusText">Pré-processando imagem...</span>
+          <span id="ocrPercentText">0%</span>
+        </div>
+        <div class="w-full bg-sky-200/70 rounded-full h-2 overflow-hidden">
+          <div id="ocrProgressBar" class="bg-avant-blue h-2 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DESTINATÁRIO E ENVIO WHATSAPP -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Destinatário</h2>
+        <span id="matchConfidenceBadge" class="hidden text-xs font-semibold px-2.5 py-1 rounded-full"></span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="residentSelect" class="block text-xs font-semibold text-slate-700 mb-1">Morador identificado (ou selecione manual)</label>
+          <select
+            id="residentSelect"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-avant-blue"
+          >
+            <option value="">-- Selecione um morador --</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="trackingCodeInput" class="block text-xs font-semibold text-slate-700 mb-1">Número da NF / Código Identificador</label>
+          <input
+            id="trackingCodeInput"
+            type="text"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-avant-blue"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label for="whatsappMessageInput" class="block text-xs font-semibold text-slate-700 mb-1">Mensagem para envio:</label>
+        <textarea
+          id="whatsappMessageInput"
+          rows="3"
+          class="w-full rounded-xl border border-slate-300 p-3 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-avant-green"
+        ></textarea>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <button
+          id="sendWhatsappBtn"
+          type="button"
+          class="flex-1 bg-avant-green hover:bg-avant-greenDark text-white font-bold py-3 px-5 rounded-xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <span>Enviar Whatsapp</span>
+        </button>
+        <button
+          id="resetScanBtn"
+          type="button"
+          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 px-4 rounded-xl transition cursor-pointer"
+        >
+          Nova Leitura
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
+    import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      addDoc,
+      onSnapshot,
+      query,
+      orderBy,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyC_LdVWQ8IL9gHIyltmLlcza6TqNGlTdT4",
+      authDomain: "portal-avant.firebaseapp.com",
+      projectId: "portal-avant",
+      storageBucket: "portal-avant.firebasestorage.app",
+      messagingSenderId: "368535406890",
+      appId: "1:368535406890:web:6d92bdb3dea776901ab653",
+      measurementId: "G-48Y81T68JD"
+    };
+
+    const USER_PROFILES = {
+      // "admin@avant.com.br": "Administracao",
+      // "zelador@avant.com.br": "Zelador",
+      // "porteiro@avant.com.br": "Portaria",
+    };
+
+    const DEFAULT_PROFILE = "Portaria";
+
+    const FUNCTION_ROUTES = {
+      encomendas:  { label: "Encomendas",  href: "./encomendas.html" },
+      moradores:   { label: "Moradores",   href: "./moradores.html" },
+      historico:   { label: "Histórico",   href: "./historico.html" },
+      operacional: { label: "Operacional", href: "./operacional.html" }
+    };
+
+    const PROFILE_FUNCTIONS = {
+      "Administracao": ["encomendas", "moradores", "historico", "operacional"],
+      "Zelador":       ["encomendas", "moradores", "historico", "operacional"],
+      "Portaria":      ["encomendas"],
+      "Manutenção":    ["operacional"],
+      "ASG":           ["operacional"],
+      "Piscineiro":    ["operacional"],
+      "Elétrica":      ["operacional"],
+      "hidráulica":    ["operacional"],
+      "CFTV":          ["operacional"],
+      "Portão":        ["operacional"],
+      "Morador":       ["operacional"]
+    };
+
+    const app = initializeApp(firebaseConfig);
+    try { getAnalytics(app); } catch (_) {}
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let currentUser = null;
+    let currentProfile = DEFAULT_PROFILE;
+    let allowedFunctions = ["encomendas"];
+    let residents = [];
+    let currentPackageId = "";
+    let lastOcrText = "";
+    let mediaStream = null;
+    let unsubResidents = null;
+
+    function resolveProfile(email) {
+      if (!email) return sessionStorage.getItem("portal_avant_profile") || DEFAULT_PROFILE;
+      const norm = email.trim().toLowerCase();
+      for (const [k, v] of Object.entries(USER_PROFILES)) {
+        if (k.trim().toLowerCase() === norm) return v;
+      }
+      return sessionStorage.getItem("portal_avant_profile") || DEFAULT_PROFILE;
+    }
+
+    function renderMenu(activeKey) {
+      const nav = document.getElementById("dynamicMenuNav");
+      nav.innerHTML = allowedFunctions
+        .map((key) => {
+          const route = FUNCTION_ROUTES[key];
+          if (!route) return "";
+          const active = key === activeKey;
+          return `
+            <a href="${route.href}"
+               class="py-2.5 px-3 text-xs sm:text-sm border-b-2 whitespace-nowrap transition ${
+                 active
+                   ? "border-avant-blue text-avant-blue font-semibold"
+                   : "border-transparent text-slate-500 hover:text-slate-800 font-medium"
+               }">
+              ${route.label}
+            </a>`;
+        })
+        .join("");
+    }
+
+    function generatePackageId() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      const rand = String(Math.floor(1000 + Math.random() * 9000));
+      return `AVANT-${y}${m}${d}-${rand}`;
+    }
+
+    function setPackageId(id) {
+      currentPackageId = id;
+      document.getElementById("packageIdPill").textContent = `NF/ID: ${id}`;
+      document.getElementById("trackingCodeInput").value = id;
+      updateWhatsappMessage();
+    }
+
+    function extractNfOrCode(rawText) {
+      const nfMatch = rawText.match(/\b(?:NF[- ]?E?|N\.?\s*F\.?|NOTA\s+FISCAL)\s*[:#-]?\s*0*([1-9]\d{1,11})\b/i);
+      if (nfMatch) return nfMatch[1];
+      const trackingMatch = rawText.match(/\b([A-Z]{2}\d{9}[A-Z]{2}|TZSL\d{8,20}|\d{12,20})\b/i);
+      if (trackingMatch) return trackingMatch[1].toUpperCase();
+      return generatePackageId();
+    }
+
+    // Pré-processamento local (escala de cinza + contraste) para melhorar o OCR no navegador
+    function preprocessImageForOcr(dataUrl) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxWidth = 1400;
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const canvas = document.getElementById("ocrPreprocessCanvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.filter = "grayscale(100%) contrast(165%) brightness(105%)";
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.9));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        window.location.replace("../index.html");
+        return;
+      }
+
+      currentUser = user;
+      currentProfile = resolveProfile(user.email);
+      allowedFunctions = PROFILE_FUNCTIONS[currentProfile] || ["encomendas"];
+
+      if (!allowedFunctions.includes("encomendas")) {
+        const fallback = FUNCTION_ROUTES[allowedFunctions[0]]?.href || "../index.html";
+        window.location.replace(fallback);
+        return;
+      }
+
+      sessionStorage.setItem("portal_avant_profile", currentProfile);
+      sessionStorage.setItem("portal_avant_functions", JSON.stringify(allowedFunctions));
+
+      document.getElementById("operatorEmailLabel").textContent = user.email;
+      document.getElementById("operatorRoleTag").textContent = currentProfile;
+      renderMenu("encomendas");
+      setPackageId(generatePackageId());
+
+      if (unsubResidents) unsubResidents();
+      const qResidents = query(collection(db, "moradores"), orderBy("nomeCompleto"));
+      unsubResidents = onSnapshot(qResidents, (snapshot) => {
+        residents = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderResidentsSelect();
+      });
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      stopCamera();
+      sessionStorage.removeItem("portal_avant_profile");
+      sessionStorage.removeItem("portal_avant_functions");
+      await signOut(auth);
+      window.location.replace("../index.html");
+    });
+
+    const cameraModal = document.getElementById("fullscreenCameraModal");
+    const videoEl = document.getElementById("cameraVideo");
+    const previewEl = document.getElementById("previewImage");
+    const placeholderEl = document.getElementById("cameraPlaceholder");
+    const canvasEl = document.getElementById("captureCanvas");
+
+    function stopCamera() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      videoEl.srcObject = null;
+      cameraModal.classList.add("hidden");
+      document.body.classList.remove("overflow-hidden");
+    }
+
+    document.getElementById("startCameraBtn").addEventListener("click", async () => {
+      try {
+        stopCamera();
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false
+        });
+        videoEl.srcObject = mediaStream;
+        cameraModal.classList.remove("hidden");
+        document.body.classList.add("overflow-hidden");
+      } catch (_) {
+        alert("Não foi possível acessar a câmera. Verifique as permissões ou use 'Enviar Foto / Galeria'.");
+      }
+    });
+
+    document.getElementById("closeCameraModalBtn").addEventListener("click", stopCamera);
+
+    document.getElementById("capturePhotoBtn").addEventListener("click", () => {
+      if (!mediaStream || !videoEl.videoWidth) return;
+      canvasEl.width = videoEl.videoWidth;
+      canvasEl.height = videoEl.videoHeight;
+      const ctx = canvasEl.getContext("2d");
+      ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+      const dataUrl = canvasEl.toDataURL("image/jpeg", 0.92);
+      stopCamera();
+      placeholderEl.classList.add("hidden");
+      previewEl.src = dataUrl;
+      previewEl.classList.remove("hidden");
+      processLabelLocal(dataUrl);
+    });
+
+    document.getElementById("fileInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      stopCamera();
+      const reader = new FileReader();
+      reader.onload = () => {
+        placeholderEl.classList.add("hidden");
+        previewEl.src = reader.result;
+        previewEl.classList.remove("hidden");
+        processLabelLocal(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    async function processLabelLocal(imageDataUrl) {
+      const progressBox = document.getElementById("ocrProgressBox");
+      const progressBar = document.getElementById("ocrProgressBar");
+      const percentText = document.getElementById("ocrPercentText");
+      const statusText = document.getElementById("ocrStatusText");
+
+      progressBox.classList.remove("hidden");
+      progressBar.style.width = "15%";
+      percentText.textContent = "15%";
+      statusText.textContent = "Pré-processando imagem localmente...";
+
+      try {
+        const processedDataUrl = await preprocessImageForOcr(imageDataUrl);
+        const result = await Tesseract.recognize(processedDataUrl, "por", {
+          logger: (m) => {
+            if (m.status === "recognizing text") {
+              const pct = Math.round(m.progress * 100);
+              progressBar.style.width = `${pct}%`;
+              percentText.textContent = `${pct}%`;
+              statusText.textContent = "Lendo etiqueta no navegador...";
+            }
+          }
+        });
+
+        const rawText = (result.data.text || "").trim();
+        lastOcrText = rawText;
+        setPackageId(extractNfOrCode(rawText));
+        matchResidentFromText(rawText);
+      } catch (_) {
+        alert("Não foi possível ler automaticamente. Selecione o morador e informe a NF manualmente.");
+      } finally {
+        setTimeout(() => progressBox.classList.add("hidden"), 800);
+      }
+    }
+
+    function normalizeStr(str) {
+      return (str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function matchResidentFromText(rawText) {
+      const normalizedOcr = normalizeStr(rawText);
+      const badge = document.getElementById("matchConfidenceBadge");
+      if (!normalizedOcr || residents.length === 0) {
+        badge.classList.add("hidden");
+        return;
+      }
+
+      let bestMatch = null;
+      let bestScore = 0;
+
+      for (const res of residents) {
+        let score = 0;
+        const fullName = normalizeStr(res.nomeCompleto);
+        const unit = normalizeStr(res.unidade);
+        const aliases = (res.variacoes || "")
+          .split(/[;,]/)
+          .map((a) => normalizeStr(a))
+          .filter(Boolean);
+
+        if (fullName && normalizedOcr.includes(fullName)) {
+          score += 70;
+        } else {
+          const tokens = fullName.split(" ").filter((t) => t.length >= 3);
+          const matchedTokens = tokens.filter((t) => normalizedOcr.includes(t));
+          if (tokens.length > 0) score += Math.round((matchedTokens.length / tokens.length) * 55);
+        }
+
+        for (const alias of aliases) {
+          if (alias.length >= 3 && normalizedOcr.includes(alias)) score = Math.max(score, 65);
+        }
+
+        const unitNumbers = unit.match(/\d+/g) || [];
+        for (const num of unitNumbers) {
+          if (new RegExp(`\\b${num}\\b`).test(normalizedOcr)) score += 30;
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = res;
+        }
+      }
+
+      if (bestMatch && bestScore >= 30) {
+        const cappedScore = Math.min(bestScore, 99);
+        document.getElementById("residentSelect").value = bestMatch.id;
+        updateWhatsappMessage(bestMatch);
+        badge.textContent = `Confiança: ${cappedScore}%`;
+        badge.className = "text-xs font-semibold px-2.5 py-1 rounded-full bg-green-100 text-avant-greenDark";
+        badge.classList.remove("hidden");
+      } else {
+        badge.textContent = "Selecione manualmente";
+        badge.className = "text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-avant-orangeDark";
+        badge.classList.remove("hidden");
+      }
+    }
+
+    function renderResidentsSelect() {
+      const select = document.getElementById("residentSelect");
+      const currentVal = select.value;
+      select.innerHTML = `<option value="">-- Selecione um morador --</option>`;
+      residents.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.id;
+        opt.textContent = `${r.nomeCompleto} (${r.unidade})`;
+        select.appendChild(opt);
+      });
+      if (currentVal) select.value = currentVal;
+    }
+
+    document.getElementById("residentSelect").addEventListener("change", (e) => {
+      const found = residents.find((r) => r.id === e.target.value);
+      updateWhatsappMessage(found || null);
+    });
+
+    function updateWhatsappMessage(residentOverride = null) {
+      const selectedId = document.getElementById("residentSelect").value;
+      const resident = residentOverride || residents.find((r) => r.id === selectedId);
+      const nfNumber = document.getElementById("trackingCodeInput").value.trim() || currentPackageId;
+      const firstName = resident ? resident.nomeCompleto.split(" ")[0] : "Morador(a)";
+      const unitInfo = resident && resident.unidade ? ` (${resident.unidade})` : "";
+
+      document.getElementById("whatsappMessageInput").value =
+`Olá ${firstName}${unitInfo}!
+Chegou uma encomenda para você na portaria do Condomínio Avant. 
+Número da NF: ${nfNumber}.`;
+    }
+
+    document.getElementById("trackingCodeInput").addEventListener("input", () => updateWhatsappMessage());
+
+    document.getElementById("sendWhatsappBtn").addEventListener("click", async () => {
+      const selectedId = document.getElementById("residentSelect").value;
+      const resident = residents.find((r) => r.id === selectedId);
+      if (!resident) {
+        alert("Selecione um morador antes de enviar a notificação.");
+        return;
+      }
+
+      const phoneClean = (resident.whatsapp || "").replace(/\D/g, "");
+      if (phoneClean.length < 10) {
+        alert("Número de WhatsApp inválido para este morador.");
+        return;
+      }
+
+      const nfNumber = document.getElementById("trackingCodeInput").value.trim() || generatePackageId();
+      const message = document.getElementById("whatsappMessageInput").value.trim();
+
+      try {
+        await addDoc(collection(db, "historico_encomendas"), {
+          idPacote: nfNumber,
+          numeroNf: nfNumber,
+          destinatario: resident.nomeCompleto,
+          unidade: resident.unidade,
+          whatsappDestino: phoneClean,
+          textoEtiqueta: lastOcrText.slice(0, 300),
+          operadorUid: currentUser?.uid || "",
+          operadorEmail: currentUser?.email || "desconhecido",
+          perfilOperador: currentProfile,
+          dataHoraTexto: new Date().toLocaleString("pt-BR"),
+          criadoEm: serverTimestamp()
+        });
+
+        const waUrl = `https://wa.me/${phoneClean}?text=${encodeURIComponent(message)}`;
+        window.open(waUrl, "_blank", "noopener");
+      } catch (err) {
+        alert("Erro ao salvar no histórico do Firebase: " + err.message);
+      }
+    });
+
+    document.getElementById("resetScanBtn").addEventListener("click", () => {
+      stopCamera();
+      lastOcrText = "";
+      previewEl.classList.add("hidden");
+      placeholderEl.classList.remove("hidden");
+      document.getElementById("residentSelect").value = "";
+      document.getElementById("matchConfidenceBadge").classList.add("hidden");
+      document.getElementById("fileInput").value = "";
+      setPackageId(generatePackageId());
+    });
+  </script>
+</body>
+</html>
