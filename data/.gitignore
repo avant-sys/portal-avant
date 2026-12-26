@@ -1,0 +1,6 @@
+﻿
+# Dados locais / LGPD e planilhas
+data/
+*.xlsx
+*.xls
+*.csv
