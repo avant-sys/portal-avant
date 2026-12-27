@@ -1,5 +1,4 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -7,119 +6,152 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function userDocPath() {
-      return /databases/$(database)/documents/usuarios/$(request.auth.uid);
+    function userDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
     }
 
-    function hasUserDoc() {
-      return isSignedIn() && exists(userDocPath());
+    function hasRole(roles) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && userDoc().data.ativo == true
+        && userDoc().data.role in roles;
     }
 
-    function userData() {
-      return get(userDocPath()).data;
-    }
-
-    function isActiveUser() {
-      return hasUserDoc() && userData().ativo == true;
-    }
-
-    function role() {
-      return isActiveUser() ? userData().perfil : "";
+    function roleIs(r) {
+      return hasRole([r]);
     }
 
     function isAdmin() {
-      return role() == "Administracao";
+      return roleIs("Administracao");
     }
 
-    function isZelador() {
-      return role() == "Zelador";
-    }
-
-    function isPortaria() {
-      return role() == "Portaria";
-    }
-
-    function isMorador() {
-      return role() == "Morador";
-    }
-
-    function isOperacionalArea(area) {
-      return isAdmin()
-        || isZelador()
-        || (area == "manutencao" && role() == "Manutenção")
-        || (area == "asg" && role() == "ASG")
-        || (area == "piscineiro" && role() == "Piscineiro")
-        || (area == "eletrica" && role() == "Elétrica")
-        || (area == "hidraulica" && role() == "hidráulica")
-        || (area == "cftv" && role() == "CFTV")
-        || (area == "portao" && role() == "Portão");
-    }
-
-    function canManagePackages() {
-      return isAdmin() || isZelador() || isPortaria();
-    }
-
-    function canManageResidents() {
-      return isAdmin() || isZelador();
-    }
-
-    // Perfis / usuários do sistema (evita escalonamento de privilégio no cliente)
-    match /usuarios/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || (
-          request.auth.uid == uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["perfil", "ativo"])
+    function isOwner(data) {
+      return isSignedIn()
+        && (
+          data.moradorUid == request.auth.uid
+          || data.uid == request.auth.uid
+          || (
+            userDoc().data.unidade != null
+            && data.unidade == userDoc().data.unidade
+          )
         );
     }
 
-    // Base de moradores (usada em moradores.html e no cruzamento de encomendas)
-    match /moradores/{residentId} {
-      allow read: if canManagePackages()
-        || (isMorador() && resource.data.unidade == userData().unidade);
-      allow create, update, delete: if canManageResidents();
+    // 1. Usuários (Administracao: Ler, criar, editar; demais: Sem acesso)
+    match /usuarios/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow create, update: if isAdmin();
+      allow delete: if false;
     }
 
-    // Histórico de encomendas / mercadorias (encomendas.html e historico.html)
-    match /historico_encomendas/{packageId} {
-      allow read: if canManagePackages()
-        || (isMorador() && resource.data.unidade == userData().unidade);
-      allow create: if canManagePackages()
-        && request.resource.data.operadorUid == request.auth.uid;
-      allow update: if isAdmin() || isZelador();
+    // 2. Encomendas (Admin: CRUD; Zelador/Porteiro: Ler, criar)
+    match /encomendas/{docId} {
+      allow read, create: if hasRole(["Administracao", "Zelador", "Porteiro"]);
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
-    // Chamados / rotinas operacionais por setor (operacional.html)
-    match /ocorrencias_operacionais/{docId} {
-      allow read: if isActiveUser() && (
-        isAdmin()
-        || isZelador()
-        || isOperacionalArea(resource.data.area)
-        || (isMorador() && resource.data.unidade == userData().unidade)
-      );
-
-      allow create: if isActiveUser() && (
-        isAdmin()
-        || isZelador()
-        || isPortaria()
-        || isMorador()
-        || isOperacionalArea(request.resource.data.area)
-      );
-
-      allow update: if isActiveUser() && (
-        isAdmin()
-        || isZelador()
-        || isOperacionalArea(resource.data.area)
-      );
-
+    // 3. Historico_Encomendas (Admin: Ler, criar, excluir; Zelador/Porteiro: Ler, criar; Morador: Ler proprio)
+    match /historico_encomendas/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Porteiro"])
+        || (roleIs("Morador") && isOwner(resource.data));
+      allow create: if hasRole(["Administracao", "Zelador", "Porteiro"]);
+      allow update: if false;
       allow delete: if isAdmin();
     }
 
-    // Bloqueia qualquer outra coleção por padrão
-    match /{document=**} {
-      allow read, write: if false;
+    // 4. Moradores (Admin: Ler, criar, editar; Zelador/Porteiro: Ler; Morador: Ler proprio)
+    match /moradores/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Porteiro"])
+        || (roleIs("Morador") && isOwner(resource.data));
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // 5. Manutenção (Admin: CRUD; Zelador: Ler, editar; Manutenção/Morador: Ler)
+    match /manutencao/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Manutenção", "Morador"]);
+      allow create: if isAdmin();
+      allow update: if hasRole(["Administracao", "Zelador"]);
+      allow delete: if isAdmin();
+    }
+
+    // 6. Piscina (Admin: CRUD; Zelador/Piscineiro: Ler; Manutenção: Sem acesso por omissão)
+    match /piscina/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Piscineiro"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 7. Operacional (Admin: CRUD; Zelador: Ler, editar; ASG/Manutenção: Ler)
+    match /operacional/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "ASG", "Manutenção"]);
+      allow create: if isAdmin();
+      allow update: if hasRole(["Administracao", "Zelador"]);
+      allow delete: if isAdmin();
+    }
+
+    // 8. Fornecedor (Admin: CRUD; Fornecedor: Ler)
+    match /fornecedor/{docId} {
+      allow read: if hasRole(["Administracao", "Fornecedor"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 9. Ocorrencias (Admin: CRUD; Morador: Ler proprio)
+    match /ocorrencias/{docId} {
+      allow read: if isAdmin() || (roleIs("Morador") && isOwner(resource.data));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 10. Reservas (Admin: CRUD; Zelador/Porteiro/ASG/Manutenção/Morador: Ler)
+    match /reservas/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Porteiro", "ASG", "Manutenção", "Morador"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 11. Ativos (Admin: CRUD; Zelador/Manutenção: Ler)
+    match /ativos/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Manutenção"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 12. Achados_Perdidos (Admin: CRUD; Morador: Ler)
+    match /achados_perdidos/{docId} {
+      allow read: if hasRole(["Administracao", "Morador"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 13. Prestação_Contas (Admin: CRUD; Morador: Ler)
+    match /prestacao_contas/{docId} {
+      allow read: if hasRole(["Administracao", "Morador"]);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 14. Pets (Admin: CRUD; Morador: Ler proprio)
+    match /pets/{docId} {
+      allow read: if isAdmin() || (roleIs("Morador") && isOwner(resource.data));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 15. Bikes (Admin: CRUD; Morador: Ler proprio)
+    match /bikes/{docId} {
+      allow read: if isAdmin() || (roleIs("Morador") && isOwner(resource.data));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 16. Acesso (Admin: CRUD; Zelador/Porteiro: Ler; Morador: Ler proprio)
+    match /acessos/{docId} {
+      allow read: if hasRole(["Administracao", "Zelador", "Porteiro"])
+        || (roleIs("Morador") && isOwner(resource.data));
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 17. Utilidades (Admin: CRUD; restantes 7 perfis: Ler)
+    match /utilidades/{docId} {
+      allow read: if hasRole([
+        "Administracao", "Zelador", "Porteiro", "ASG",
+        "Manutenção", "Piscineiro", "Fornecedor", "Morador"
+      ]);
+      allow create, update, delete: if isAdmin();
     }
   }
 }

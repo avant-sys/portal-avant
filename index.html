@@ -88,7 +88,6 @@
 
           <p id="loginError" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3"></p>
 
-          <!-- 10% IMPACTO: único CTA saturado do ecrã -->
           <button
             id="loginSubmitBtn"
             type="submit"
@@ -103,7 +102,7 @@
 
   <!-- MENU DE ESCOLHA PÓS-LOGIN -->
   <div id="menuView" class="hidden min-h-screen flex items-center justify-center p-4">
-    <div class="w-full max-w-xl surface-60 rounded-3xl shadow-xl shadow-slate-900/5 border border-slate-200/80 overflow-hidden">
+    <div class="w-full max-w-2xl surface-60 rounded-3xl shadow-xl shadow-slate-900/5 border border-slate-200/80 overflow-hidden">
       <div class="h-1 w-full bg-avant-blue"></div>
       <div class="p-6 sm:p-8 space-y-6">
         <div class="flex items-center justify-between gap-3 border-b border-slate-200/70 pb-4">
@@ -124,14 +123,14 @@
             </div>
           </div>
           <span id="profileBadge" class="text-xs font-bold bg-avant-sky/20 text-avant-blueDark border border-avant-sky/40 px-3 py-1 rounded-full shrink-0">
-            Portaria
+            Porteiro
           </span>
         </div>
 
         <div id="moduleCardsBox" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
 
         <div class="pt-3 flex items-center justify-between border-t border-slate-200/70">
-          <span class="text-xs text-slate-400">Opções filtradas pelo seu perfil</span>
+          <span id="accessSummaryText" class="text-xs text-slate-400">Opções filtradas pelo seu perfil</span>
           <button
             id="logoutMenuBtn"
             type="button"
@@ -153,6 +152,11 @@
       onAuthStateChanged,
       signOut
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyC_LdVWQ8IL9gHIyltmLlcza6TqNGlTdT4",
@@ -164,70 +168,260 @@
       measurementId: "G-48Y81T68JD"
     };
 
-    const USER_PROFILES = {};
-    const DEFAULT_PROFILE = "Portaria";
+    const CANONICAL_PROFILES = [
+      "Administracao",
+      "Zelador",
+      "Porteiro",
+      "ASG",
+      "Manutenção",
+      "Piscineiro",
+      "Fornecedor",
+      "Morador"
+    ];
 
-    const FUNCTION_ROUTES = {
+    const MODULE_CATALOG = {
+      usuarios: {
+        label: "Usuários",
+        desc: "Contas, perfis e permissões",
+        href: "./pages/usuarios.html",
+        bar: "bg-avant-blue",
+        accent: "hover:border-avant-blue/70"
+      },
       encomendas: {
-        label: "Recebimento de Encomendas",
-        desc: "Gestão de entregas",
+        label: "Encomendas",
+        desc: "Leitura de etiqueta e recebimento",
         href: "./pages/encomendas.html",
         bar: "bg-avant-orange",
         accent: "hover:border-avant-orange/70"
       },
+      historico_encomendas: {
+        label: "Histórico de Encomendas",
+        desc: "Registros e avisos enviados",
+        href: "./pages/historico_encomendas.html",
+        bar: "bg-avant-green",
+        accent: "hover:border-avant-green/70"
+      },
       moradores: {
         label: "Moradores",
-        desc: "Cadastro, unidades e contatos",
+        desc: "Cadastro e unidades",
         href: "./pages/moradores.html",
         bar: "bg-avant-blue",
         accent: "hover:border-avant-blue/70"
       },
-      historico: {
-        label: "Histórico",
-        desc: "Registros e exportação CSV",
-        href: "./pages/historico.html",
+      manutencao: {
+        label: "Manutenção",
+        desc: "Ordens de serviço e reparos",
+        href: "./pages/manutencao.html",
+        bar: "bg-avant-orange",
+        accent: "hover:border-avant-orange/70"
+      },
+      piscina: {
+        label: "Piscina",
+        desc: "Parâmetros, limpeza e SPA",
+        href: "./pages/piscina.html",
+        bar: "bg-avant-sky",
+        accent: "hover:border-avant-sky"
+      },
+      operacional: {
+        label: "Operacional",
+        desc: "Rotinas e chamados do setor",
+        href: "./pages/operacional.html",
+        bar: "bg-avant-blue",
+        accent: "hover:border-avant-blue/70"
+      },
+      fornecedor: {
+        label: "Fornecedor",
+        desc: "Cadastro e serviços contratados",
+        href: "./pages/fornecedor.html",
         bar: "bg-avant-green",
         accent: "hover:border-avant-green/70"
       },
-      operacional: {
-        label: "Operação do Setor",
-        desc: "Rotinas e chamados por perfil",
-        href: "./pages/operacional.html",
+      ocorrencias: {
+        label: "Ocorrências",
+        desc: "Registros e acompanhamento",
+        href: "./pages/ocorrencias.html",
+        bar: "bg-avant-orange",
+        accent: "hover:border-avant-orange/70"
+      },
+      reservas: {
+        label: "Reservas",
+        desc: "Áreas comuns e agendas",
+        href: "./pages/reservas.html",
+        bar: "bg-avant-sky",
+        accent: "hover:border-avant-sky"
+      },
+      ativos: {
+        label: "Ativos",
+        desc: "Equipamentos e preventivas",
+        href: "./pages/ativos.html",
+        bar: "bg-avant-blue",
+        accent: "hover:border-avant-blue/70"
+      },
+      achados_perdidos: {
+        label: "Achados e Perdidos",
+        desc: "Itens localizados e devoluções",
+        href: "./pages/achados_perdidos.html",
+        bar: "bg-avant-yellow",
+        accent: "hover:border-avant-orange/70"
+      },
+      prestacao_contas: {
+        label: "Prestação de Contas",
+        desc: "Demonstrativos e transparência",
+        href: "./pages/prestacao_contas.html",
+        bar: "bg-avant-green",
+        accent: "hover:border-avant-green/70"
+      },
+      pets: {
+        label: "Pets",
+        desc: "Animais vinculados às unidades",
+        href: "./pages/pets.html",
+        bar: "bg-avant-sky",
+        accent: "hover:border-avant-sky"
+      },
+      bikes: {
+        label: "Bikes",
+        desc: "Bicicletário e identificação",
+        href: "./pages/bikes.html",
+        bar: "bg-avant-green",
+        accent: "hover:border-avant-green/70"
+      },
+      acessos: {
+        label: "Acesso",
+        desc: "Entradas, saídas e permissões",
+        href: "./pages/acessos.html",
+        bar: "bg-avant-blue",
+        accent: "hover:border-avant-blue/70"
+      },
+      utilidades: {
+        label: "Utilidades",
+        desc: "Avisos, contatos e informações",
+        href: "./pages/utilidades.html",
         bar: "bg-avant-sky",
         accent: "hover:border-avant-sky"
       }
     };
 
-    const PROFILE_FUNCTIONS = {
-      "Administracao": ["encomendas", "moradores", "historico", "operacional"],
-      "Zelador":       ["encomendas", "moradores", "historico", "operacional"],
-      "Portaria":      ["encomendas"],
-      "Manutenção":    ["operacional"],
-      "ASG":           ["operacional"],
-      "Piscineiro":    ["operacional"],
-      "Elétrica":      ["operacional"],
-      "hidráulica":    ["operacional"],
-      "CFTV":          ["operacional"],
-      "Portão":        ["operacional"],
-      "Morador":       ["operacional"]
+    const PROFILE_PERMISSIONS = {
+      Administracao: {
+        usuarios: "Ler, criar, editar",
+        encomendas: "Ler, criar, editar, excluir",
+        historico_encomendas: "Ler, criar, excluir",
+        moradores: "Ler, criar, editar",
+        manutencao: "Ler, criar, editar, excluir",
+        piscina: "Ler, criar, editar, excluir",
+        operacional: "Ler, criar, editar, excluir",
+        fornecedor: "Ler, criar, editar, excluir",
+        ocorrencias: "Ler, criar, editar, excluir",
+        reservas: "Ler, criar, editar, excluir",
+        ativos: "Ler, criar, editar, excluir",
+        achados_perdidos: "Ler, criar, editar, excluir",
+        prestacao_contas: "Ler, criar, editar, excluir",
+        pets: "Ler, criar, editar, excluir",
+        bikes: "Ler, criar, editar, excluir",
+        acessos: "Ler, criar, editar, excluir",
+        utilidades: "Ler, criar, editar, excluir"
+      },
+      Zelador: {
+        encomendas: "Ler, criar",
+        historico_encomendas: "Ler, criar",
+        moradores: "Ler",
+        manutencao: "Ler, editar",
+        piscina: "Ler",
+        operacional: "Ler, editar",
+        reservas: "Ler",
+        ativos: "Ler",
+        acessos: "Ler",
+        utilidades: "Ler"
+      },
+      Porteiro: {
+        encomendas: "Ler, criar",
+        historico_encomendas: "Ler, criar",
+        moradores: "Ler",
+        reservas: "Ler",
+        acessos: "Ler",
+        utilidades: "Ler"
+      },
+      ASG: {
+        operacional: "Ler",
+        reservas: "Ler",
+        utilidades: "Ler"
+      },
+      "Manutenção": {
+        manutencao: "Ler",
+        operacional: "Ler",
+        reservas: "Ler",
+        ativos: "Ler",
+        utilidades: "Ler"
+      },
+      Piscineiro: {
+        piscina: "Ler",
+        utilidades: "Ler"
+      },
+      Fornecedor: {
+        fornecedor: "Ler",
+        utilidades: "Ler"
+      },
+      Morador: {
+        historico_encomendas: "Ler (proprio)",
+        moradores: "Ler (proprio)",
+        manutencao: "Ler",
+        ocorrencias: "Ler (proprio)",
+        reservas: "Ler",
+        achados_perdidos: "Ler",
+        prestacao_contas: "Ler",
+        pets: "Ler (proprio)",
+        bikes: "Ler (proprio)",
+        acessos: "Ler (proprio)",
+        utilidades: "Ler"
+      }
     };
 
     const app = initializeApp(firebaseConfig);
     try { getAnalytics(app); } catch (_) {}
     const auth = getAuth(app);
+    const db = getFirestore(app);
 
     const loginView = document.getElementById("loginView");
     const menuView = document.getElementById("menuView");
     const loginForm = document.getElementById("loginForm");
     const loginError = document.getElementById("loginError");
 
-    function resolveProfile(email) {
-      if (!email) return DEFAULT_PROFILE;
-      const norm = email.trim().toLowerCase();
-      for (const [k, v] of Object.entries(USER_PROFILES)) {
-        if (k.trim().toLowerCase() === norm) return v;
+    function normalizeRole(rawRole) {
+      if (!rawRole || typeof rawRole !== "string") return null;
+      const trimmed = rawRole.trim();
+      if (CANONICAL_PROFILES.includes(trimmed)) return trimmed;
+      const folded = trimmed
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      return CANONICAL_PROFILES.find((p) =>
+        p.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === folded
+      ) || null;
+    }
+
+    async function loadUserAccess(user) {
+      try {
+        const snap = await getDoc(doc(db, "usuarios", user.uid));
+        if (!snap.exists()) {
+          return { allowed: false, reason: "Usuário sem cadastro em usuarios/{uid}." };
+        }
+        const data = snap.data() || {};
+        if (data.ativo === false) {
+          return { allowed: false, reason: "Usuário inativo." };
+        }
+        const role = normalizeRole(data.role);
+        if (!role || !PROFILE_PERMISSIONS[role]) {
+          return { allowed: false, reason: "Perfil inválido para este usuário." };
+        }
+        return {
+          allowed: true,
+          role,
+          unidade: data.unidade || "",
+          permissions: PROFILE_PERMISSIONS[role]
+        };
+      } catch (_) {
+        return { allowed: false, reason: "Não foi possível validar o perfil no Firestore." };
       }
-      return DEFAULT_PROFILE;
     }
 
     loginForm.addEventListener("submit", async (e) => {
@@ -252,38 +446,61 @@
 
     document.getElementById("logoutMenuBtn").addEventListener("click", async () => {
       sessionStorage.removeItem("portal_avant_profile");
+      sessionStorage.removeItem("portal_avant_unidade");
+      sessionStorage.removeItem("portal_avant_permissions");
       sessionStorage.removeItem("portal_avant_functions");
       await signOut(auth);
     });
 
-    onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, async (user) => {
       if (!user) {
         menuView.classList.add("hidden");
         loginView.classList.remove("hidden");
         return;
       }
 
-      const profile = resolveProfile(user.email);
-      const funcs = PROFILE_FUNCTIONS[profile] || ["encomendas"];
+      const access = await loadUserAccess(user);
+      if (!access.allowed) {
+        sessionStorage.removeItem("portal_avant_profile");
+        sessionStorage.removeItem("portal_avant_unidade");
+        sessionStorage.removeItem("portal_avant_permissions");
+        sessionStorage.removeItem("portal_avant_functions");
+        await signOut(auth);
+        menuView.classList.add("hidden");
+        loginView.classList.remove("hidden");
+        loginError.textContent = access.reason;
+        loginError.classList.remove("hidden");
+        return;
+      }
 
-      sessionStorage.setItem("portal_avant_profile", profile);
-      sessionStorage.setItem("portal_avant_functions", JSON.stringify(funcs));
+      const modules = Object.keys(access.permissions);
+      sessionStorage.setItem("portal_avant_profile", access.role);
+      sessionStorage.setItem("portal_avant_unidade", access.unidade);
+      sessionStorage.setItem("portal_avant_permissions", JSON.stringify(access.permissions));
+      sessionStorage.setItem("portal_avant_functions", JSON.stringify(modules));
 
       loginView.classList.add("hidden");
       menuView.classList.remove("hidden");
 
-      document.getElementById("sessionInfoText").textContent = user.email;
-      document.getElementById("profileBadge").textContent = profile;
+      document.getElementById("sessionInfoText").textContent =
+        access.unidade ? `${user.email} • ${access.unidade}` : user.email;
+      document.getElementById("profileBadge").textContent = access.role;
+      document.getElementById("accessSummaryText").textContent =
+        `${modules.length} módulo(s) liberado(s) para ${access.role}`;
 
       const cardsBox = document.getElementById("moduleCardsBox");
-      cardsBox.innerHTML = funcs
+      cardsBox.innerHTML = modules
         .map((key) => {
-          const route = FUNCTION_ROUTES[key];
+          const route = MODULE_CATALOG[key];
+          const permLabel = access.permissions[key];
           if (!route) return "";
           return `
             <a href="${route.href}"
                class="group relative overflow-hidden block bg-white hover:bg-slate-50/70 border border-slate-200/90 ${route.accent} rounded-2xl p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-              <span class="block h-1 w-10 rounded-full ${route.bar} mb-3"></span>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="block h-1 w-10 rounded-full ${route.bar}"></span>
+                <span class="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">${permLabel}</span>
+              </div>
               <div class="flex items-center justify-between gap-2">
                 <span class="text-sm font-bold text-slate-900 group-hover:text-avant-blueDark">${route.label}</span>
                 <span class="text-slate-400 group-hover:translate-x-0.5 group-hover:text-avant-blue transition" aria-hidden="true">→</span>
